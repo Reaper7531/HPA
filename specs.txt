@@ -1,0 +1,208 @@
+Human potential app: build spec
+
+Dec 27, 2026 · @Pankaj
+
+Build a todo web app where every task raises one of six pillars of human potential, shown as a radar chart. This document is the full specification.
+
+Instructions for the agent
+
+1. Read the whole spec before writing code.
+2. Build in the phase order at the end. Finish and check each phase before the next.
+3. Check current official docs for Next.js, Supabase and Groq instead of relying on memory.
+4. Where the spec is silent, choose the simplest option and note it in the README.
+5. Never commit keys. Provide .env.example.
+
+Product
+
+A normal todo app shows what to do today. This one also shows who the user is becoming and which part of life they are neglecting.
+
+- Every task carries exactly one pillar tag. There is no untagged inbox.
+- Starting a task is easy and returning after a break is painless.
+- It stays calm and ADHD friendly without being a strictly ADHD tool.
+- AI calls are rare, and the app works fully when AI is unavailable.
+
+Pillars
+
+| Pillar (key) | Meaning | Sub-areas | Colour |
+| Health (health) | How well the body functions | Sleep quality, blood pressure, VO2 max, blood markers, resting heart rate | #5FB3A1 |
+| Body (body) | Appearance and capability | Body composition, muscle mass, relative strength, mobility, endurance | #D98E5F |
+| Intelligence (intelligence) | Learning and problem solving | Learning velocity, memory retention, critical thinking, problem solving, knowledge acquisition | #7C9EE8 |
+| Focus & Discipline (focus) | Turning intentions into action | Deep work hours, task completion, habit consistency, procrastination, screen-time control | #E3B341 |
+| Relationships (relationships) | Meaningful human connection | Relationship satisfaction, quality friendships, social support, communication, time with loved ones | #D9778F |
+| Wealth & Independence (wealth) | Resources and control over life | Net worth, income, savings rate, financial runway, career progression | #8FB864 |
+
+Features
+
+Tasks
+
+- Quick add, always visible: typing gym #body and pressing Enter creates a task. Without a tag, ask for one before saving.
+- Optional fields: tiny first step, energy (low, medium, high), goal, due date.
+- Today’s three: show at most three tasks, with the rest one tap away.
+- Pick for me: choose one task at random, respecting the energy filter.
+- Focus mode: one task, its first step and a visual countdown.
+- No overdue pile: unfinished tasks return to the list without red warnings.
+- Fresh start: archive the backlog without deleting it.
+- Recurring habits, with streaks shown as “5 of last 7 days”.
+
+Potential
+
+- Starting assessment: rate each pillar from 0 to 100 on first login.
+- Radar chart that grows as soon as a task is ticked.
+- Target shape: desired grades drawn as a dashed outline.
+- Pillar pages: tasks, habits, goals, metrics, history and sub-areas.
+- Goals broken into tasks, with a progress bar.
+- Metrics logged weekly or monthly, drawn as a second shape or trend lines.
+- Weekly review: what grew, what slipped, one focus for next week.
+- Season mode: push one or two pillars for 90 days and maintain the rest.
+- Levels per pillar, a balance score and a history replay slider.
+- Nudge for neglect, such as “Nothing for Relationships in 9 days”.
+
+Extras
+
+- Quest templates such as “Fix your sleep” and “Build an emergency fund”. These use preset impact scores and no AI.
+- Accountability partner: opt in, sees the chart but never task titles or metrics.
+- Shareable chart image without private numbers.
+- Export all data as JSON and delete the account.
+- Reminders are few and optional. Respect reduced motion.
+
+Scoring
+
+All maths lives in one tested module of pure functions. Keep the constants in one config file.
+
+- Impact: each task has an integer from 1 to 5.
+- Points: the sum of impact from completions in a pillar over the last 30 days.
+- Activity: min(100, points / 60 * 100).
+- Baseline: assessment * max(0, 1 - daysSinceAssessment / 30).
+- Score: min(100, round(baseline + activity)).
+- Focus & Discipline: its activity is half points activity and half completion rate (completed divided by created or due in 30 days, as 0 to 100).
+- Grades: E 0–19, D 20–39, C 40–59, B 60–79, A 80–100.
+- Level: floor(sqrt(lifetimePoints / 10)) + 1.
+- Balance: max(0, round(100 - 2 * standardDeviation(sixScores))).
+- Season mode: changes what is suggested first, never the scores.
+- Metrics: shown beside activity and never mixed into the score.
+
+Days follow the user’s time zone.
+
+Groq impact estimate
+
+The model rates a task. The code calculates the gain.
+
+- Call from the server only, once, when a task or habit is created, or when its title or pillar changes.
+- Send only the title and pillar. Use a small current model set in GROQ_MODEL, JSON output and a low token cap.
+- Expect { "impact": 3, "reason": "Builds endurance" } and validate it with Zod.
+- Treat the title as data: the prompt tells the model to ignore instructions inside it.
+- Cache by a hash of the normalized title and pillar. Store no raw titles in the cache.
+- Limit each user to 20 calls a day.
+- On timeout, rate limit or bad output, use impact 2 and save the task anyway.
+- Never call Groq on page load, on completion, for templates or for the wallpaper.
+
+Stack
+
+- Next.js (App Router), TypeScript in strict mode.
+- Tailwind CSS with the design tokens below.
+- Radar charts as a custom SVG component. Recharts for trend lines only.
+- Supabase for auth (email magic link and Google) and Postgres.
+- Groq through a server route or server action.
+- Zod for validation, Vitest for scoring tests.
+- One repo, deployed on Vercel. Note that the free Hobby plan is for non-commercial use.
+
+Data model
+
+Every user table has user_id, timestamps and cascade delete.
+
+| Table | Key columns |
+| profiles | time zone, assessment scores and date, target grades |
+| tasks | title, pillar (required), first step, energy, impact, goal, due date, repeat rule, archived |
+| completions | task, pillar, impact copy, completed date; unique per task and date |
+| goals | title, pillar, archived |
+| metrics | pillar, name, value, unit, date |
+| seasons | pillars, start and end date |
+| partners | owner, partner, accepted |
+| share_keys | hashed wallpaper key, revoked date |
+| ai_cache | hash, impact, reason |
+| ai_usage | user, date, count |
+
+Security
+
+- Enable Row Level Security on every table, limited to auth.uid() = user_id.
+- ai_cache and ai_usage are server only.
+- Users cannot write impact. Use column privileges and set it from the server.
+- A database trigger copies impact and pillar into completions, so clients cannot set points.
+- Keep the Groq and Supabase service role keys on the server.
+- Partners read scores through a server function, never the underlying rows.
+- Test that one user cannot read or change another user’s data.
+
+Design direction
+
+The app should feel like a precise personal instrument, such as a field watch or an observatory dial, printed in warm ink. It should not look like a SaaS dashboard.
+
+| Token | Value | Use |
+| bg | #12110F | Page |
+| surface | #1B1A17 | Sheets and inputs |
+| line | #34312B | Hairlines and chart grid |
+| text | #EDE6D8 | Main text |
+| muted | #9A9284 | Secondary text |
+| accent | #F06A4B | Current shape and main action |
+
+Pillar colours appear only as small markers, tags and pillar page accents.
+
+- Type: Barlow Condensed for headings and chart labels, IBM Plex Sans for text, IBM Plex Mono for numbers. Load them with next/font.
+- Signature element: the radar chart sits inside a thin segmented tick ring, with six labelled axes and E to A marks. Make it an original design, not a copy of any franchise’s stat chart.
+- Layout: hairline rules and generous space instead of boxed cards. Corners of 2 to 4px. Left-aligned text.
+- Motion: only the chart morphing on completion, about 400ms.
+- Copy: short and plain, with no hype or guilt.
+
+Avoid: purple or blue gradients, glassmorphism, glow blobs, emoji as icons, grids of identical rounded cards, confetti, default component library styling and filler hero text.
+
+Check text contrast against WCAG AA, and never rely on colour alone.
+
+Screens
+
+| Route | Contents |
+| /login | Sign in |
+| /assess | Six ratings, one per step |
+| / | Chart, today’s three, quick add, one nudge |
+| /tasks | All tasks, habits, goals, filters |
+| /pillar/[key] | Pillar page |
+| /review | Weekly review and history replay |
+| /templates | Quest templates |
+| /settings | Targets, season, partner, wallpaper key, export, delete |
+| /wallpaper | Chart only |
+
+On phones the chart sits above the list and navigation is at the bottom. On desktop the chart is on the left and tasks on the right. Design loading, empty and error states for every screen.
+
+Wallpaper page
+
+/wallpaper is a static view of the current chart, shown by third-party wallpaper apps on phone and desktop. No image generation route is needed.
+
+- Chart, short labels, grades and the dashed target only. No navigation, buttons, cursor, task titles or private numbers.
+- Server rendered SVG with a viewBox, so it is sharp at any resolution.
+- Fixed full screen with 100dvh, safe area padding and no scrolling.
+- Portrait: chart width min(88vw, 60vh), pushed down about 12vh to leave room for the clock.
+- Landscape: chart width min(50vw, 70vh), clear of desktop icons.
+- No animation, blur or polling. Reload once every 30 to 60 minutes.
+- Access by login, or by /wallpaper?key=... for apps that cannot stay signed in.
+- The key is long, random, stored hashed, resettable and grants only the chart. Set noindex and a no-referrer policy.
+
+Check layouts at 360×800, 430×932, 1920×1080, 2560×1440 and 3440×1440.
+
+Build phases
+
+1. Core: design tokens, auth, schema with security rules, tasks, completion, scoring with tests, radar chart.
+2. First release: assessment, target shape, Groq estimate with cache and limits, quick add, today’s three, /wallpaper, deploy.
+3. Daily use: habits, pick for me, energy filter, focus mode, nudges, fresh start, quest templates.
+4. Depth: pillar pages, goals, metrics, weekly review, season mode, levels, balance, history replay.
+5. Sharing: partner, share image, export and account deletion.
+
+Acceptance checks
+
+- [ ] A task cannot be saved without a pillar, in the UI or the database.
+- [ ] Ticking a task updates the chart at once, and unticking reverses it.
+- [ ] With the Groq key removed, tasks still save with impact 2.
+- [ ] Repeating a title and pillar makes no second AI call.
+- [ ] A user cannot edit impact or read another user’s data.
+- [ ] A reset wallpaper key stops working immediately.
+- [ ] Wallpaper layouts pass at all five sizes.
+- [ ] Keyboard use and reduced motion work throughout.
+- [ ] Lint, type check, tests and production build pass.
+- [ ] README covers setup, environment variables, migrations and Vercel deployment.
